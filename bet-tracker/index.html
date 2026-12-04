@@ -384,6 +384,7 @@ $("gateGo").addEventListener("click", () => {
   const em = $("gateEmail").value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $("gateMsg").innerHTML = "<span class='bad'>That email doesn't look right — check it and try again.</span>"; return; }
   email = em; localStorage.setItem(LS_EMAIL, email);
+  $("gateMsg").textContent = "";
   $("gateFrame").src = CAPTURE.endpoint + "?email=" + encodeURIComponent(email);
   $("gateStep1").style.display = "none"; $("gateStep2").style.display = "";
   $("gateText").textContent = "Your audit so far — " + summaryText();
