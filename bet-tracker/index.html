@@ -21,16 +21,20 @@
   header p strong{color:var(--text);}
   .panel{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:18px;}
   .panel h2{font-size:15px; letter-spacing:.18em; color:var(--cyan); margin-bottom:12px; font-weight:700;}
-  /* comparison strip */
-  .strip{position:relative; height:64px; margin:26px 8px 4px;}
-  .strip .track{position:absolute; left:0; right:0; top:26px; height:10px; background:linear-gradient(90deg,#7F1D1D,#78350F,#14532D); border-radius:5px;}
-  .marker{position:absolute; top:0; transform:translateX(-50%); text-align:center; width:120px; margin-left:-60px; left:0;}
-  .marker .pin{width:3px; height:44px; margin:14px auto 0; background:currentColor;}
-  .marker .lab{font-size:12px; font-weight:700; white-space:nowrap;}
-  .marker .val{font-size:12px; color:var(--muted);}
+  /* comparison strip — marker labels sit on three rows (above / below-near /
+     below-far) assigned in render() so close markers never overlap */
+  .strip{position:relative; height:96px; margin:14px 8px 2px;}
+  .strip.x3{height:122px;}
+  .strip .track{position:absolute; left:0; right:0; top:44px; height:10px; background:linear-gradient(90deg,#7F1D1D,#78350F,#14532D); border-radius:5px;}
+  .marker{position:absolute; top:0; width:0;}
+  .marker .pin{position:absolute; left:-1.5px; top:30px; width:3px; height:28px; background:currentColor;}
+  .marker .lab,.marker .val{position:absolute; left:0; transform:translateX(-50%); white-space:nowrap; font-size:12px;}
+  .marker .lab{font-weight:700;}
+  .marker .val{color:var(--muted);}
+  .marker.lvl0 .lab{top:0;} .marker.lvl0 .val{top:14px;}
+  .marker.lvl1 .lab{top:62px;} .marker.lvl1 .val{top:76px;}
+  .marker.lvl2 .lab{top:88px;} .marker.lvl2 .val{top:102px;}
   .marker.you{color:var(--cyan);} .marker.be{color:var(--yellow);} .marker.pool{color:var(--amber);}
-  .marker .lab,.marker .val{display:block; position:relative; top:-16px;}
-  .marker .val{top:-16px;}
   .strip-scale{display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin:0 8px;}
   /* stat cards */
   .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;}
@@ -265,12 +269,25 @@ function render(){
   $("stROI").textContent = g.roi === null ? "" : "ROI " + (g.roi > 0 ? "+" : "") + fmt(g.roi) + "% on graded stakes";
   $("stBTC").textContent = g.btc === null ? "—" : fmt(g.btc) + "%";
   $("stBTCn").textContent = g.btc === null ? "no closing odds entered" : "on " + g.btcN + " pick" + (g.btcN === 1 ? "" : "s") + " with a close";
-  // markers (clamp 2%..98% so labels stay on the strip)
-  const pos = v => Math.max(2, Math.min(98, v)) + "%";
-  $("mkPool").style.left = pos(POOL_WIN_RATE);
-  $("mkBE").style.left = pos(REF_BREAK_EVEN);
-  $("mkYou").style.left = pos(g.winRate === null ? 0 : g.winRate);
-  $("mkYou").style.visibility = g.winRate === null ? "hidden" : "visible";
+  // markers (clamp 2%..98%; labels assigned to rows so close markers never overlap)
+  const pos = v => Math.max(2, Math.min(98, v));
+  const stripEl = document.querySelector(".strip");
+  const mks = [
+    { el: $("mkPool"), kind: "pool", v: POOL_WIN_RATE, show: true },
+    { el: $("mkBE"), kind: "be", v: REF_BREAK_EVEN, show: true },
+    { el: $("mkYou"), kind: "you", v: g.winRate, show: g.winRate !== null }
+  ];
+  mks.forEach(m => { m.p = pos(m.v ?? 0); m.el.style.left = m.p + "%"; m.el.style.visibility = m.show ? "visible" : "hidden"; });
+  const minGap = 128 / (stripEl.clientWidth || 350) * 100;   // label width + air, in % of strip
+  const lastAt = [-Infinity, -Infinity, -Infinity];
+  let maxLvl = 0;
+  mks.filter(m => m.show).sort((a, b) => a.p - b.p).forEach(m => {
+    let lvl = 0;
+    while (lvl < 2 && m.p - lastAt[lvl] < minGap) lvl++;
+    lastAt[lvl] = m.p; if (lvl > maxLvl) maxLvl = lvl;
+    m.el.className = "marker " + m.kind + " lvl" + lvl;
+  });
+  stripEl.classList.toggle("x3", maxLvl === 2);
   $("mkYouVal").textContent = g.winRate === null ? "—" : fmt(g.winRate) + "%";
   // verdict
   const v = $("verdict");
@@ -336,7 +353,10 @@ function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","
 function fmtOdds(o){ return o > 0 ? "+" + o : String(o).replace("-", "−"); }
 
 /* ============ FORM ============ */
-$("fDate").value = new Date().toISOString().slice(0, 10);
+/* default the date field to the user's LOCAL date (toISOString is UTC and
+   rolls a day ahead for US evenings) */
+{ const now = new Date();
+  $("fDate").value = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0"); }
 $("pickForm").addEventListener("submit", e => {
   e.preventDefault();
   const odds = parseOdds($("fOdds").value);
@@ -416,6 +436,7 @@ $("btnExport").addEventListener("click", () => gate("export", "Export your ledge
 $("btnEmail").addEventListener("click", () => gate("email", "Email me this audit",
   "Enter your email and your audit — record, break-even line, splits — lands in your inbox, then updates with the weekly scoreboard."));
 
+window.addEventListener("resize", render);
 render();
 </script>
 </body>
